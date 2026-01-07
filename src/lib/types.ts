@@ -812,6 +812,7 @@ export interface Compatibility {
  * ====================== */
 
 export type AppointmentStatus =
+  | "Pendente"
   | "Agendado"
   | "Confirmado"
   | "Concluído"
@@ -819,6 +820,7 @@ export type AppointmentStatus =
   | "Não Compareceu";
 
 export const APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
+  "Pendente",
   "Agendado",
   "Confirmado",
   "Concluído",

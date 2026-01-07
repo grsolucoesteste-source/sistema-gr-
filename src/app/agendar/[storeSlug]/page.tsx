@@ -8,7 +8,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
 import { Clock, Info, Loader2, User, Phone, Mail, MessageSquare } from "lucide-react";
 import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, limit, addDoc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { collection, query, where, getDocs, limit, addDoc, serverTimestamp, Timestamp, doc, getDoc } from "firebase/firestore";
 import type { Store, Appointment } from "@/lib/types";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,10 +43,12 @@ export default function AgendarServicoPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  
+
   const [date, setDate] = React.useState<Date | undefined>(new Date());
   const [selectedTime, setSelectedTime] = React.useState<string | null>(null);
   const [formData, setFormData] = React.useState<Partial<AppointmentRequest>>({});
+  const [bookedSlots, setBookedSlots] = React.useState<string[]>([]);
+  const [loadingSlots, setLoadingSlots] = React.useState(false);
 
   React.useEffect(() => {
     const fetchStoreInfo = async () => {
@@ -56,8 +58,26 @@ export default function AgendarServicoPage() {
       setIsLoading(true);
       try {
         const storesRef = collection(db, "stores");
-        const q = query(storesRef, where("slug", "==", storeSlug), limit(1));
-        const querySnapshot = await getDocs(q);
+
+        // Tenta buscar pelo slug primeiro
+        let q = query(storesRef, where("slug", "==", storeSlug), limit(1));
+        let querySnapshot = await getDocs(q);
+
+        // Se não achou pelo slug, tenta buscar pelo ID diretamente
+        if (querySnapshot.empty) {
+          try {
+            // Verifica se o slug parece um ID (alfanumérico simples, sem hífens usuais de slug, ou apenas tenta)
+            const docRef = doc(db, "stores", storeSlug);
+            const docSnap = await getDoc(docRef);
+
+            if (docSnap.exists()) {
+              setStore({ ...docSnap.data(), id: docSnap.id } as Store);
+              return; // Achou pelo ID
+            }
+          } catch (e) {
+            // Ignora erro se não for um ID válido
+          }
+        }
 
         if (querySnapshot.empty) {
           setError("Loja não encontrada ou não existe.");
@@ -73,6 +93,56 @@ export default function AgendarServicoPage() {
     };
     fetchStoreInfo();
   }, [storeSlug]);
+
+  React.useEffect(() => {
+    const fetchBookedSlots = async () => {
+      if (!store?.id || !date) return;
+
+      setLoadingSlots(true);
+      try {
+        const startOfDay = new Date(date);
+        startOfDay.setHours(0, 0, 0, 0);
+
+        const endOfDay = new Date(date);
+        endOfDay.setHours(23, 59, 59, 999);
+
+        const appointmentsRef = collection(db, "stores", store.id, "appointments");
+
+        // Buscar agendamentos do dia que não foram cancelados ou rejeitados
+        // Status Pendente também bloqueia horário para evitar conflito imediato
+        const q = query(
+          appointmentsRef,
+          where("appointmentDate", ">=", Timestamp.fromDate(startOfDay)),
+          where("appointmentDate", "<=", Timestamp.fromDate(endOfDay))
+        );
+
+        const querySnapshot = await getDocs(q);
+
+        const slots: string[] = [];
+        querySnapshot.forEach((doc) => {
+          const data = doc.data() as Appointment;
+          // Ignorar cancelados/não compareceu para liberar horário? 
+          // Se "Não Compareceu" libera horário? Geralmente sim. Se cancelado sim.
+          // Vamos bloquear: Agendado, Confirmado, Pendente, Concluído.
+          const blockingStatuses = ["Agendado", "Confirmado", "Pendente", "Concluído"];
+
+          if (blockingStatuses.includes(data.status)) {
+            const appDate = data.appointmentDate instanceof Timestamp ? data.appointmentDate.toDate() : new Date(data.appointmentDate);
+            const timeString = format(appDate, "HH:mm");
+            slots.push(timeString);
+          }
+        });
+
+        setBookedSlots(slots);
+      } catch (err) {
+        console.error("Error fetching slots:", err);
+      } finally {
+        setLoadingSlots(false);
+      }
+    };
+
+    fetchBookedSlots();
+  }, [date, store?.id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,16 +168,16 @@ export default function AgendarServicoPage() {
         customerEmail: formData.customerEmail || "",
         serviceDescription: formData.serviceDescription,
         appointmentDate: Timestamp.fromDate(appointmentDate),
-        status: "Agendado",
+        status: "Pendente", // Status inicial agora é Pendente aguardando confirmação
         createdAt: serverTimestamp(),
       };
 
       await addDoc(appointmentsCollectionRef, appointmentData);
-      
-      toast({ title: "Solicitação Enviada!", description: "Seu agendamento foi solicitado. Aguarde a confirmação da loja.", className: "bg-green-600 text-white" });
+
+      toast({ title: "Solicitação Enviada!", description: "Seu agendamento foi solicitado e está pendente de confirmação pela loja. Aguarde o contato.", className: "bg-blue-600 text-white" });
       // Reset form
       setDate(new Date()); setSelectedTime(null); setFormData({});
-    } catch(err) {
+    } catch (err) {
       console.error("Error creating appointment:", err);
       toast({ title: "Erro ao solicitar agendamento", variant: "destructive" });
     } finally {
@@ -132,39 +202,61 @@ export default function AgendarServicoPage() {
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div className="md:col-span-1 space-y-8">
-            <Card className="shadow-lg">
-                <CardHeader><CardTitle>1. Seus Dados</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="space-y-1.5"><Label htmlFor="customerName">Nome Completo*</Label><Input id="customerName" placeholder="Seu nome" value={formData.customerName || ''} onChange={(e) => setFormData(p => ({...p, customerName: e.target.value}))} required disabled={isSubmitting}/></div>
-                    <div className="space-y-1.5"><Label htmlFor="customerPhone">Celular (WhatsApp)*</Label><Input id="customerPhone" placeholder="(99) 99999-9999" value={formData.customerPhone || ''} onChange={(e) => setFormData(p => ({...p, customerPhone: e.target.value}))} required disabled={isSubmitting}/></div>
-                    <div className="space-y-1.5"><Label htmlFor="customerEmail">E-mail (opcional)</Label><Input id="customerEmail" type="email" placeholder="seu@email.com" value={formData.customerEmail || ''} onChange={(e) => setFormData(p => ({...p, customerEmail: e.target.value}))} disabled={isSubmitting}/></div>
-                    <div className="space-y-1.5"><Label htmlFor="serviceDescription">O que você precisa?*</Label><Textarea id="serviceDescription" placeholder="Ex: Manutenção no meu notebook" value={formData.serviceDescription || ''} onChange={(e) => setFormData(p => ({...p, serviceDescription: e.target.value}))} required disabled={isSubmitting}/></div>
-                </CardContent>
-            </Card>
+          <Card className="shadow-lg">
+            <CardHeader><CardTitle>1. Seus Dados</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-1.5"><Label htmlFor="customerName">Nome Completo*</Label><Input id="customerName" placeholder="Seu nome" value={formData.customerName || ''} onChange={(e) => setFormData(p => ({ ...p, customerName: e.target.value }))} required disabled={isSubmitting} /></div>
+              <div className="space-y-1.5"><Label htmlFor="customerPhone">Celular (WhatsApp)*</Label><Input id="customerPhone" placeholder="(99) 99999-9999" value={formData.customerPhone || ''} onChange={(e) => setFormData(p => ({ ...p, customerPhone: e.target.value }))} required disabled={isSubmitting} /></div>
+              <div className="space-y-1.5"><Label htmlFor="customerEmail">E-mail (opcional)</Label><Input id="customerEmail" type="email" placeholder="seu@email.com" value={formData.customerEmail || ''} onChange={(e) => setFormData(p => ({ ...p, customerEmail: e.target.value }))} disabled={isSubmitting} /></div>
+              <div className="space-y-1.5"><Label htmlFor="serviceDescription">O que você precisa?*</Label><Textarea id="serviceDescription" placeholder="Ex: Manutenção no meu notebook" value={formData.serviceDescription || ''} onChange={(e) => setFormData(p => ({ ...p, serviceDescription: e.target.value }))} required disabled={isSubmitting} /></div>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="md:col-span-1 space-y-8">
-            <Card className="shadow-lg"><CardHeader><CardTitle>2. Escolha a Data</CardTitle></CardHeader><CardContent className="flex justify-center"><Calendar mode="single" selected={date} onSelect={setDate} className="p-0" disabled={(date) => date < new Date(new Date().setDate(new Date().getDate() - 1))} /></CardContent></Card>
-            <Card className="shadow-lg"><CardHeader><CardTitle>3. Escolha o Horário</CardTitle><CardDescription>Horários para {date ? format(date, "dd/MM/yyyy", {locale: ptBR}) : "..."}</CardDescription></CardHeader><CardContent className="grid grid-cols-3 gap-2">{TIME_SLOTS.map(slot => (<Button key={slot} type="button" variant={selectedTime === slot ? 'default' : 'outline'} className="h-12 text-base" onClick={() => setSelectedTime(slot)} disabled={isSubmitting}><Clock className="mr-2 h-4 w-4" />{slot}</Button>))}</CardContent></Card>
+          <Card className="shadow-lg"><CardHeader><CardTitle>2. Escolha a Data</CardTitle></CardHeader><CardContent className="flex justify-center"><Calendar mode="single" selected={date} onSelect={setDate} className="p-0" disabled={(date) => date < new Date(new Date().setDate(new Date().getDate() - 1))} /></CardContent></Card>
+          <Card className="shadow-lg"><CardHeader><CardTitle>3. Escolha o Horário</CardTitle><CardDescription>Horários para {date ? format(date, "dd/MM/yyyy", { locale: ptBR }) : "..."}</CardDescription></CardHeader><CardContent className="grid grid-cols-3 gap-2">
+            {loadingSlots
+              ? <div className="col-span-3 flex justify-center py-4"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+              : TIME_SLOTS.map(slot => {
+                const isBooked = bookedSlots.includes(slot);
+                return (
+                  <Button
+                    key={slot}
+                    type="button"
+                    variant={selectedTime === slot ? 'default' : (isBooked ? 'secondary' : 'outline')}
+                    className={cn(
+                      "h-12 text-base",
+                      isBooked && "opacity-50 cursor-not-allowed decoration-slice"
+                    )}
+                    onClick={() => !isBooked && setSelectedTime(slot)}
+                    disabled={isSubmitting || isBooked}
+                  >
+                    {isBooked ? <span className="line-through text-muted-foreground">{slot}</span> : <><Clock className="mr-2 h-4 w-4" />{slot}</>}
+                  </Button>
+                )
+              })
+            }
+          </CardContent></Card>
         </div>
-        
+
         <div className="md:col-span-1">
-            <Card className="shadow-lg bg-primary/5 border-primary/20 sticky top-8">
-                <CardHeader><CardTitle>4. Resumo e Envio</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="p-4 bg-background/50 rounded-lg text-sm space-y-2">
-                        <div className="flex items-center gap-2"><User className="h-4 w-4 text-primary"/><p><strong>Cliente:</strong> {formData.customerName || "..."}</p></div>
-                        <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-primary"/><p><strong>Telefone:</strong> {formData.customerPhone || "..."}</p></div>
-                        <div className="flex items-center gap-2"><MessageSquare className="h-4 w-4 text-primary"/><p className="truncate"><strong>Serviço:</strong> {formData.serviceDescription || "..."}</p></div>
-                        <div className="font-semibold text-base mt-2 flex items-center gap-2"><Clock className="h-4 w-4 text-primary"/><p><strong>Horário:</strong> {date ? format(date, "dd/MM/yyyy") : ""} às {selectedTime || "..."}</p></div>
-                    </div>
-                    <Button type="submit" className="w-full h-12 text-lg" disabled={isSubmitting || !date || !selectedTime || !formData.customerName || !formData.customerPhone || !formData.serviceDescription}>
-                        {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
-                        Solicitar Agendamento
-                    </Button>
-                    <p className="text-center text-xs text-muted-foreground pt-2"><Info className="inline-block h-4 w-4 mr-1"/>Após o envio, aguarde a confirmação da nossa equipe via WhatsApp.</p>
-                </CardContent>
-            </Card>
+          <Card className="shadow-lg bg-primary/5 border-primary/20 sticky top-8">
+            <CardHeader><CardTitle>4. Resumo e Envio</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div className="p-4 bg-background/50 rounded-lg text-sm space-y-2">
+                <div className="flex items-center gap-2"><User className="h-4 w-4 text-primary" /><p><strong>Cliente:</strong> {formData.customerName || "..."}</p></div>
+                <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-primary" /><p><strong>Telefone:</strong> {formData.customerPhone || "..."}</p></div>
+                <div className="flex items-center gap-2"><MessageSquare className="h-4 w-4 text-primary" /><p className="truncate"><strong>Serviço:</strong> {formData.serviceDescription || "..."}</p></div>
+                <div className="font-semibold text-base mt-2 flex items-center gap-2"><Clock className="h-4 w-4 text-primary" /><p><strong>Horário:</strong> {date ? format(date, "dd/MM/yyyy") : ""} às {selectedTime || "..."}</p></div>
+              </div>
+              <Button type="submit" className="w-full h-12 text-lg" disabled={isSubmitting || !date || !selectedTime || !formData.customerName || !formData.customerPhone || !formData.serviceDescription}>
+                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Solicitar Agendamento
+              </Button>
+              <p className="text-center text-xs text-muted-foreground pt-2"><Info className="inline-block h-4 w-4 mr-1" />Após o envio, aguarde a confirmação da nossa equipe via WhatsApp.</p>
+            </CardContent>
+          </Card>
         </div>
       </form>
     </div>

@@ -23,7 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Calendar } from "@/components/ui/calendar";
-import { PlusCircle, Edit, Trash2, Loader2, Store, User, Clock, Calendar as CalendarIcon, Link, Copy, ExternalLink, Check } from "lucide-react";
+import { PlusCircle, Edit, Trash2, Loader2, Store, User, Clock, Calendar as CalendarIcon, Link, Copy, ExternalLink, Check, X, MessageSquare } from "lucide-react";
+import { cn } from "@/lib/utils";
 import type { Appointment, AppointmentStatus, Customer } from "@/lib/types";
 import { APPOINTMENT_STATUSES } from "@/lib/types";
 import { PageHeader } from "@/components/shared/page-header";
@@ -236,9 +237,21 @@ export default function AgendamentosPage() {
     window.open(`https://wa.me/${internationalPhone}?text=${encodedMessage}`, "_blank");
   }
 
+  const handleUpdateStatus = async (appointmentId: string, newStatus: AppointmentStatus) => {
+    if (!appointmentsCollectionRef || !selectedStore) return;
+    try {
+      const docRef = doc(db, "stores", selectedStore.id, "appointments", appointmentId);
+      await updateDoc(docRef, { status: newStatus });
+      toast({ title: `Agendamento ${newStatus}!` });
+    } catch (error) { toast({ title: "Erro ao atualizar status", variant: "destructive" }); }
+  };
+
   const getStatusBadgeVariant = (status: AppointmentStatus) => {
     switch (status) {
-      case 'Agendado': return 'outline'; case 'Confirmado': return 'secondary'; case 'Concluído': return 'default';
+      case 'Pendente': return 'outline'; // Pode ser 'warning' se tiver configurado, mas outline + texto laranja funciona
+      case 'Agendado': return 'default';
+      case 'Confirmado': return 'secondary';
+      case 'Concluído': return 'default';
       case 'Cancelado': case 'Não Compareceu': return 'destructive';
       default: return 'outline';
     }
@@ -283,14 +296,14 @@ export default function AgendamentosPage() {
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Input
                     readOnly
-                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/agendar/${selectedStore.slug}`}
+                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/agendar/${selectedStore.slug || selectedStore.id}`}
                     className="bg-muted text-sm flex-1 sm:w-64"
                   />
                   <Button
                     variant="outline"
                     size="icon"
                     onClick={() => {
-                      navigator.clipboard.writeText(`${window.location.origin}/agendar/${selectedStore.slug}`);
+                      navigator.clipboard.writeText(`${window.location.origin}/agendar/${selectedStore.slug || selectedStore.id}`);
                       toast({ title: "Link copiado!", description: "Compartilhe com seus clientes.", className: "bg-emerald-600 text-white" });
                     }}
                     title="Copiar link"
@@ -300,7 +313,7 @@ export default function AgendamentosPage() {
                   <Button
                     variant="outline"
                     size="icon"
-                    onClick={() => window.open(`/agendar/${selectedStore.slug}`, '_blank')}
+                    onClick={() => window.open(`/agendar/${selectedStore.slug || selectedStore.id}`, '_blank')}
                     title="Abrir página"
                   >
                     <ExternalLink className="h-4 w-4" />
@@ -318,7 +331,18 @@ export default function AgendamentosPage() {
                   dailyAppointments.length === 0 ? (<div className="text-center text-muted-foreground py-16"><p>Nenhum agendamento para este dia.</p></div>) :
                     (<ul className="space-y-3">{dailyAppointments.map(app => (<li key={app.id} className="flex items-center justify-between p-3 rounded-md border bg-card hover:bg-muted/50">
                       <div className="space-y-1"><p className="font-semibold flex items-center gap-2"><Clock className="h-4 w-4 text-primary" />{format(new Date(app.appointmentDate), "HH:mm")}</p><p className="text-sm flex items-center gap-2"><User className="h-4 w-4 text-muted-foreground" />{app.customerName}</p><p className="text-xs text-muted-foreground">{app.serviceDescription}</p></div>
-                      <div className="flex items-center gap-1"><Badge variant={getStatusBadgeVariant(app.status)}>{app.status}</Badge><Button variant="ghost" size="icon" onClick={() => handleSendWpp(app)} title="Enviar WhatsApp"><WhatsAppIcon className="text-green-500" /></Button><Button variant="ghost" size="icon" onClick={() => openModal(app)}><Edit className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(app.id)}><Trash2 className="h-4 w-4" /></Button></div>
+                      <div className="flex items-center gap-1">
+                        {app.status === 'Pendente' && (
+                          <div className="flex items-center gap-1 mr-2 border-r pr-2">
+                            <Button variant="ghost" size="icon" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={() => handleUpdateStatus(app.id, 'Agendado')} title="Confirmar Agendamento"><Check className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleUpdateStatus(app.id, 'Cancelado')} title="Rejeitar Agendamento"><X className="h-4 w-4" /></Button>
+                          </div>
+                        )}
+                        <Badge variant={getStatusBadgeVariant(app.status)} className={cn(app.status === 'Pendente' && "bg-yellow-100 text-yellow-800 border-yellow-200")}>{app.status}</Badge>
+                        <Button variant="ghost" size="icon" onClick={() => handleSendWpp(app)} title="Enviar WhatsApp"><WhatsAppIcon className="text-green-500" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => openModal(app)}><Edit className="h-4 w-4" /></Button>
+                        <Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(app.id)}><Trash2 className="h-4 w-4" /></Button>
+                      </div>
                     </li>))}</ul>)
                 }
               </CardContent>
