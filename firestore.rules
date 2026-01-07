@@ -1,0 +1,114 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthed() {
+      return request.auth != null;
+    }
+
+    // ============================
+    // REGRAS PÚBLICAS
+    // ============================
+    
+    // Leitura pública para produtos, categorias e configurações da loja
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /companySettings/{storeId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /serviceOrders/{osId} {
+      allow read: if true; // Permite que a OS pública seja lida
+      allow write: if isAuthed();
+    }
+
+    // ============================
+    // REGRAS RESTRITAS
+    // ============================
+    
+    // Clientes só podem ser gerenciados por usuários autenticados.
+    match /customers/{customerId} {
+      allow read, write: if isAuthed();
+    }
+    
+    // Perfis de usuário - cada usuário pode ler/escrever seu próprio perfil
+    // Super admins podem ler/escrever todos os perfis
+    match /userProfiles/{userId} {
+      allow read: if isAuthed() && (request.auth.uid == userId || isSuperAdmin());
+      allow write: if isAuthed() && (request.auth.uid == userId || isSuperAdmin());
+      allow create: if isAuthed() && request.auth.uid == userId;
+    }
+    
+    function isSuperAdmin() {
+      return exists(/databases/$(database)/documents/userProfiles/$(request.auth.uid)) 
+        && get(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data.isSuperAdmin == true;
+    }
+    
+    // Regras para Lojas e subcoleções
+    match /stores/{storeId} {
+      // Leitura pública para que a página de agendamento funcione
+      allow read: if true;
+      // Escrita restrita ao dono da loja
+      allow write: if isAuthed() && request.auth.uid == resource.data.ownerUserId;
+      // Criação de loja por usuários autenticados
+      allow create: if isAuthed();
+      
+      // Agendamentos: Qualquer pessoa pode criar e ler (página pública)
+      match /appointments/{appointmentId} {
+        allow create: if true;
+        allow read: if true;
+        allow update, delete: if isAuthed(); 
+      }
+
+      // Regra para banners específicos da loja
+      match /siteBanners/{bannerId} {
+        allow read: if true;
+        allow write: if isAuthed();
+      }
+    }
+    
+    // Demais coleções com acesso restrito a usuários autenticados
+    match /sales/{saleId} {
+      allow read, write: if isAuthed();
+    }
+    match /employees/{employeeId} {
+      allow read, write: if isAuthed();
+    }
+    match /budgets/{budgetId} {
+      allow read, write: if isAuthed();
+    }
+    match /nfeImports/{importId} {
+      allow read, write: if isAuthed();
+    }
+    match /fiscalNotes/{noteId} {
+      allow read, write: if isAuthed();
+    }
+    match /cashRegisterSessions/{sessionId} {
+      allow read, write: if isAuthed();
+    }
+    match /cashDrops/{dropId} {
+      allow read, write: if isAuthed();
+    }
+    match /expenses/{expenseId} {
+      allow read, write: if isAuthed();
+    }
+    match /notifications/{notificationId} {
+      allow read, write: if isAuthed();
+    }
+    match /internalAnalyticsEvents/{eventId} {
+      allow write: if isAuthed();
+      allow read: if false; // Ninguém deve ler os logs de analytics diretamente
+    }
+    match /storeTransfers/{transferId} {
+      allow read, write: if isAuthed();
+    }
+  }
+}

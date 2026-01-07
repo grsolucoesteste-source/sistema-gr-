@@ -1,0 +1,69 @@
+﻿  Ôû▓ Next.js 14.2.35
+  - Environments: .env
+
+   Creating an optimized production build ...
+node.exe : 
+Browserslist: 
+caniuse-lite is 
+outdated. Please run:
+No C:\Program Files\no
+dejs\npx.ps1:29 
+caractere:3
++   & $NODE_EXE 
+$NPX_CLI_JS $args
++   ~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~
+    + CategoryInfo    
+          : NotSpeci  
+  fied: (Browsersli   
+ st: c...ed. Pleas    
+e run::String) []    
+, RemoteException
+    + FullyQualifiedE 
+   rrorId : NativeCo  
+  mmandError
+ 
+  npx update-browsersl
+ist-db@latest
+  Why you should do 
+it regularly: https://
+github.com/browserslis
+t/update-db#readme
+Failed to compile.
+
+src\app\(app)\agendar\
+[storeSlug]\page.tsx
+You cannot have two 
+parallel pages that 
+resolve to the same 
+path. Please check /(a
+pp)/agendar/[storeSlug
+]/page and /agendar/[s
+toreSlug]/page. Refer 
+to the route group 
+docs for more 
+information: https://n
+extjs.org/docs/app/bui
+lding-your-application
+/routing/route-groups
+
+src\app\agendar\[store
+Slug]\page.tsx
+You cannot have two 
+parallel pages that 
+resolve to the same 
+path. Please check /(a
+pp)/agendar/[storeSlug
+]/page and /agendar/[s
+toreSlug]/page. Refer 
+to the route group 
+docs for more 
+information: https://n
+extjs.org/docs/app/bui
+lding-your-application
+/routing/route-groups
+
+
+> Build failed 
+because of webpack 
+errors

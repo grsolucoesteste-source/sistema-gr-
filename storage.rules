@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Permite que qualquer pessoa leia as imagens dos produtos.
+    // Apenas usuários autenticados podem enviar/modificar imagens.
+    match /product_images/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Permite que qualquer pessoa leia os logos das lojas.
+    match /store_logos/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+    
+    // Permite que qualquer pessoa leia os banners do site.
+    match /site/banners/{allPaths=**} {
+        allow read: if true;
+        allow write: if request.auth != null;
+    }
+
+    // Mantém todos os outros caminhos (comprovantes de despesa, XMLs de NFe, etc.)
+    // estritamente privados, acessíveis apenas por usuários autenticados.
+    match /{allOtherPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

@@ -1,0 +1,96 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthed() {
+      return request.auth != null;
+    }
+
+    // ============================
+    // REGRAS PÚBLICAS
+    // ============================
+    
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /companySettings/{storeId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+    match /serviceOrders/{osId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+
+    // Agendamentos: Qualquer pessoa pode criar (página pública).
+    // Apenas usuários autenticados podem ler/gerenciar a lista de agendamentos.
+    match /stores/{storeId}/appointments/{appointmentId} {
+      allow create: if true;
+      allow read, write: if isAuthed();
+    }
+
+    // Regra para banners específicos da loja
+    match /stores/{storeId}/siteBanners/{bannerId} {
+      allow read: if true;
+      allow write: if isAuthed();
+    }
+
+
+    // ============================
+    // REGRAS RESTRITAS
+    // ============================
+    
+    // Clientes só podem ser gerenciados por usuários autenticados.
+    match /customers/{customerId} {
+      allow read, write: if isAuthed();
+    }
+    
+    // Regra para o documento da loja em si
+    match /stores/{storeId} {
+      allow read, write: if isAuthed() && request.auth.uid == resource.data.ownerUserId;
+    }
+    
+    // Demais coleções com acesso restrito a usuários autenticados
+    match /sales/{saleId} {
+      allow read, write: if isAuthed();
+    }
+    match /employees/{employeeId} {
+      allow read, write: if isAuthed();
+    }
+    match /budgets/{budgetId} {
+      allow read, write: if isAuthed();
+    }
+    match /nfeImports/{importId} {
+      allow read, write: if isAuthed();
+    }
+    match /fiscalNotes/{noteId} {
+      allow read, write: if isAuthed();
+    }
+    match /cashRegisterSessions/{sessionId} {
+      allow read, write: if isAuthed();
+    }
+    match /cashDrops/{dropId} {
+      allow read, write: if isAuthed();
+    }
+    match /expenses/{expenseId} {
+      allow read, write: if isAuthed();
+    }
+    match /notifications/{notificationId} {
+      allow read, write: if isAuthed();
+    }
+    match /internalAnalyticsEvents/{eventId} {
+      allow write: if isAuthed();
+      allow read: if false; // Ninguém deve ler os logs de analytics diretamente
+    }
+    match /storeTransfers/{transferId} {
+      allow read, write: if isAuthed();
+    }
+  }
+}
