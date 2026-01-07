@@ -76,21 +76,52 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSelectedStoreState(null);
     localStorage.removeItem(STORE_STORAGE_KEY);
   };
-  
+
   const refreshAvailableStores = React.useCallback(async () => {
     if (!user) {
-        setAvailableStores([]);
-        setLoadingStores(false);
-        return;
+      setAvailableStores([]);
+      setLoadingStores(false);
+      return;
     }
-    setLoadingStores(true);
+
+    const cacheKey = `vendarapida-available-stores-${user.uid}`;
+
+    // Tenta carregar do cache antes de fazer a requisição, apenas se ainda não tiver lojas na memória
+    if (availableStores.length === 0) {
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setAvailableStores(parsed);
+            // Se carregou do cache, podemos tirar o loading para a UI liberar
+            setLoadingStores(false);
+          }
+        }
+      } catch (e) {
+        console.error("Erro ao ler cache de lojas:", e);
+      }
+    }
+
+    // Se já temos algo do cache, a requisição acontece em background sem tela de loading
+    // Se não temos nada, precisamos mostrar o loading
+    // Verificamos o localStorage diretamente para decidir o loading, caso o state ainda não tenha atualizado
+    const hasCacheStart = !!localStorage.getItem(cacheKey);
+    if (!hasCacheStart && availableStores.length === 0) {
+      setLoadingStores(true);
+    }
+
     try {
       // In a real app, this query would be more complex, probably based on a user's permissions subcollection
       const storesQuery = query(collection(db, "stores"), where("ownerUserId", "==", user.uid));
       const snapshot = await getDocs(storesQuery);
       const stores = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as StoreType));
+
       setAvailableStores(stores);
-      
+
+      // Atualiza cache
+      localStorage.setItem(cacheKey, JSON.stringify(stores));
+
       // If a store was selected but is no longer in the available list, clear it
       if (selectedStore && !stores.some(s => s.id === selectedStore.id)) {
         clearSelectedStore();
@@ -98,16 +129,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     } catch (error) {
       console.error("Error fetching available stores:", error);
-      setAvailableStores([]);
+      // Se falhar e não tinhamos cache, zera tudo. Se tinha cache, mantemos o antigo (melhor que nada?)
+      // Por segurança, se der erro, assume vazio para não mostrar dados errados
+      if (availableStores.length === 0) {
+        setAvailableStores([]);
+      }
     } finally {
       setLoadingStores(false);
     }
-  }, [user, selectedStore]);
+  }, [user, selectedStore, availableStores.length]); // Incluído length para saber se é inicial. Cuidado com loops.
 
 
   React.useEffect(() => {
-    refreshAvailableStores();
-  }, [user, refreshAvailableStores]);
+    if (user) {
+      refreshAvailableStores();
+    } else {
+      setLoadingStores(false);
+    }
+  }, [user]); // Removido refreshAvailableStores das dependências para evitar loops se a função mudar
 
 
   const value: StoreState = {
